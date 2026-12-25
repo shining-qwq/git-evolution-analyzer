@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Git 演化分析</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142d45;--muted:#526b80;--accent:#00796f;--line:#dce5ea;--mono:Consolas,monospace}
+body{margin:0;font:14px/1.55 "Microsoft YaHei",sans-serif;background:#f2f6f8;color:var(--ink)}
+main,header>div{width:min(1200px,94%);margin:auto}
+header{background:#102b42;color:white}
+header>div,.row,.rank,.tools,.legend{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header>div{height:60px}
+.brand{display:flex;align-items:center;gap:12px;font-size:17px;font-weight:700}
+header small{font:13px var(--mono);color:#b1cad7}
+h1,h2,p{margin:0}h1{font:700 32px/1.25 var(--mono);overflow-wrap:anywhere}
+h2{font-size:16px}p,.muted,footer{color:var(--muted);font-size:13px}
+.intro{margin:24px 0 18px;flex-wrap:wrap}.intro p{margin-top:6px}
+button,select{cursor:pointer;font:inherit;border:1px solid #cbdade;border-radius:6px;color:var(--ink);background:white;padding:8px 13px}
+button:hover,select:hover{border-color:var(--accent)}
+:focus-visible{outline:3px solid #f4a522;outline-offset:2px}
+#save{background:var(--accent);color:white;border-color:var(--accent)}
+#save:disabled{opacity:.55;cursor:default}
+.box{background:white;border-radius:12px;border:1px solid var(--line);padding:19px 22px;min-width:0}
+#summary{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:16px}
+.metric{border-right:1px solid var(--line);padding-left:25px}
+.metric:first-child{padding-left:0}.metric:last-child{border:none}
+.metric b{display:block;font:700 29px var(--mono);margin-top:6px}
+.plus,#key b{color:#00796f}.minus,#key em{color:#b94c30;font-style:normal}
+.layout{display:grid;grid-template-columns:1.8fr 1fr;gap:16px;margin-bottom:16px}
+aside{display:grid;gap:16px;min-width:0;grid-template-rows:1fr 1fr}
+.scroll{overflow-x:auto;padding:4px;margin:6px -4px}
+#matrix{display:grid;grid-template-columns:48px repeat(12,1fr);min-width:486px;gap:4px;text-align:center;font:13px var(--mono);align-items:center}
+#matrix button{height:26px;padding:0;border:0;border-radius:4px;font:inherit}
+#matrix .year{color:var(--muted);font-weight:bold}
+#matrix button:hover,#matrix .picked{outline:2px solid #e79d21;outline-offset:1px}
+#matrix .dim{opacity:.35}
+.legend{justify-content:flex-end;font-size:12px;gap:4px;color:var(--muted)}
+.legend i{display:block;width:16px;height:13px;border-radius:3px}
+.rank{margin-top:11px;font:14px var(--mono)}
+.rank span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank strong{font-weight:600}
+.track{background:#edf3f6;margin-top:5px;border-radius:4px}
+.track div{background:#168f83;border-radius:4px;height:5px}
+#paths .track div{background:#557ca5}
+#bars{display:flex;gap:8px;min-width:500px}
+.bar{flex:1;text-align:center;min-width:0;font:12px var(--mono);white-space:nowrap}
+.bar i{width:42%;margin:auto;display:block;background:#168f83;min-height:0}
+.up{display:flex;align-items:flex-end;height:112px;border-bottom:1px solid #aac2ce}
+.down{height:110px}.down i{background:#d47451}
+.up i{margin-bottom:0}.tick{margin-top:4px}
+#key{font-size:13px}#key b{margin-right:14px}
+footer{margin:20px 0 36px;line-height:1.9;overflow-wrap:anywhere}
+#period{font:14px var(--mono);color:var(--accent)}
+@media(max-width:900px){.layout{grid-template-columns:1fr}aside{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto}}
+@media(max-width:600px){header small{display:none}h1{font-size:25px}.box{padding:15px}#summary{grid-template-columns:1fr 1fr;gap:14px}.metric{padding:0;border:0}.metric b{font-size:23px}aside{grid-template-columns:1fr}.tools{flex-wrap:wrap}.row{flex-wrap:wrap}.intro{margin:16px 0}.rank{font-size:13px}}
+</style>
+<header><div><div class="brand">
+<svg width="29" height="32" viewBox="0 0 30 34" fill="none" stroke="#69dfc8" stroke-width="2.5" aria-hidden="true">
+<path d="M7 5V29M23 8C23 24 7 12 7 26"/><g fill="#102b42"><circle cx="7" cy="5" r="3.5"/><circle cx="7" cy="29" r="3.5"/><circle cx="23" cy="7" r="3.5"/></g></svg>
+Git 仓库演化分析</div><small id="version"></small></div></header>
+<main>
+<section class="row intro">
+<div><h1 id="repo"></h1><p id="scope"></p></div>
+<div class="tools"><select id="year" aria-label="选择年份"><option value="">全部年份</option></select>
+<button id="reset">重置</button><button id="save">↓ 导出明细 CSV</button></div>
+</section>
+<div id="summary" class="box" aria-live="polite"></div>
+<div class="layout">
+<section class="box"><div class="row"><h2>月度提交分布</h2><span id="period"></span></div>
+<p>点击年份或月份，查看同期作者、文件与行数变化。</p>
+<div class="scroll"><div id="matrix"></div></div>
+<div class="legend" id="legend">少</div></section>
+<aside><section class="box"><div class="row"><h2>活跃作者</h2><p>按提交次数</p></div><div id="authors"></div></section>
+<section class="box"><div class="row"><h2>高频修改文件</h2><p>按路径变更次数</p></div><div id="paths"></div></section></aside>
+</div>
+<section class="box"><div class="row"><h2>文本行数变化</h2><span id="key"><b>↑ 新增</b><em>↓ 删除</em></span></div>
+<p id="barNote"></p><div class="scroll"><div id="bars"></div></div></section>
+<footer id="foot"></footer>
+</main>
+<script>
+"use strict";
+const data = /*DATA*/;
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("en-US");
+const colors = ["#eef3f5","#d5efeb","#a7e1d5","#71cbb9","#319c90","#10766f","#0a504f"];
+function make(parent, tag, text="", cls=""){
+  const el=document.createElement(tag);
+  el.textContent=text; el.className=cls; parent.append(el); return el;
+}
+function count(map, key){map.set(key,(map.get(key)||0)+1)}
+const years=[...new Set(data.months.map(m=>m.slice(0,4)))];
+const activity=new Map(data.months.map(m=>[m,0]));
+for(const [day] of data.commits) count(activity,day.slice(0,7));
+const peak=Math.max(...activity.values());
+$("repo").textContent=data.name;
+document.title=data.name+" · Git 演化分析";
+$("version").textContent=data.ref+"  /  "+data.tip.slice(0,12);
+$("scope").textContent=data.commits[0][0]+" 至 "+data.commits.at(-1)[0]+"   ·   UTC   ·   已排除 "+fmt(data.total-data.commits.length)+" 次合并提交";
+$("foot").textContent="按提交时间（UTC）归月，作者按原始署名统计，保留机器人。路径按变更当时的名称计数，重命名记到新路径。文本增删包含文档和测试，二进制变更仅计次数。版本 "+data.tip;
+for (const color of colors) make($("legend"),"i").style.background=color;
+make($("legend"),"span","多 · 峰值 "+peak+" 次");
+make($("matrix"),"span");
+for(let i=1;i<=12;i++)make($("matrix"),"span",i+"月","muted");
+function filterButton(key,text,cls,tip){
+  const btn=make($("matrix"),"button",text,cls);
+  btn.title=tip; btn.setAttribute("aria-label",tip); btn.dataset.key=key;
+  btn.onclick=()=>refresh(selection===key?"":key);
+  return btn;
+}
+for(const y of years){
+  make($("year"),"option",y+" 年").value=y;
+  filterButton(y,y,"year",y+" 全年");
+  for(let i=1;i<=12;i++){
+    const m=y+"-"+String(i).padStart(2,"0"), n=activity.get(m);
+    if(n===undefined){make($("matrix"),"span","–","muted");continue}
+    const level=Math.ceil(6*Math.sqrt(n/peak));
+    const cell=filterButton(m,n,"cell",m+" · "+n+" 次提交");
+    cell.style.background=colors[level];
+    cell.style.color=level>=4?"#fff":"#113f45";
+  }
+}
+function ranking(id,map){
+  const area=$(id); area.replaceChildren();
+  const top=[...map].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,6);
+  if(!top.length) make(area,"p","所选时段无记录");
+  for(const [label,value] of top){
+    const row=make(area,"div","","rank");
+    make(row,"span",label).title=label; make(row,"strong",fmt(value));
+    make(make(area,"div","","track"),"div").style.width=value/top[0][1]*100+"%";
+  }
+}
+function plot(rows,key){
+  const grain=key.length===7?10:key?7:4;
+  let slots=key.length===7?[]:key?data.months.filter(m=>m.startsWith(key)):years;
+  const parts=new Map(slots.map(s=>[s,[0,0]]));
+  for(const [date,,a,d] of rows){
+    const slot=date.slice(0,grain);
+    if(!parts.has(slot)) parts.set(slot,[0,0]);
+    const pair=parts.get(slot); pair[0]+=a; pair[1]+=d;
+  }
+  const max=Math.max(1,...[...parts.values()].flat());
+  const chart=$("bars");chart.replaceChildren();
+  chart.style.minWidth=Math.max(500,parts.size*64)+"px";
+  $("barNote").textContent=({4:"按年",7:"按月",10:"按有提交的日期"})[grain]+"汇总，增删共用同一比例尺";
+  if(!parts.size) make(chart,"p","所选月份无提交");
+  for (const [label,[a,d]] of parts){
+    const bar=make(chart,"div","","bar");
+    make(bar,"div","+"+fmt(a),"plus");
+    make(make(bar,"div","","up"),"i").style.height=a/max*100+"%";
+    make(make(bar,"div","","down"),"i").style.height=d/max*100+"%";
+    make(bar,"div","−"+fmt(d),"minus");make(bar,"div",label,"tick");
+  }
+}
+let selection="",rows=[];
+function refresh(key){
+  selection=key; $("year").value=key.slice(0,4);
+  $("period").textContent=key||"全部时段";
+  for(const b of $("matrix").querySelectorAll("button")){
+    const value=b.dataset.key;
+    b.classList.toggle("picked",value===key);
+    b.classList.toggle("dim",!value.startsWith(key)&&!key.startsWith(value));
+    b.setAttribute("aria-pressed",String(value===key));
+  }
+  rows=data.commits.filter(c=>c[0].startsWith(key));
+  const authors=new Map(),paths=new Map();
+  let added=0,removed=0;
+  for(const [,author,a,d] of rows){count(authors,author);added+=a;removed+=d}
+  for(const [idx,path] of data.files) if(data.commits[idx][0].startsWith(key))count(paths,path);
+  $("summary").replaceChildren();
+  for(const [label,value,cls] of [["提交次数",rows.length,""],["作者署名",authors.size,""],
+                                 ["新增行数",added,"plus"],["删除行数",removed,"minus"]]){
+    const item=make($("summary"),"div","","metric");
+    make(item,"p",label); make(item,"b",fmt(value),cls);
+  }
+  ranking("authors",authors);ranking("paths",paths);plot(rows,key);
+  $("save").disabled=!rows.length;
+}
+$("year").onchange=e=>refresh(e.target.value);
+$("reset").onclick=()=>refresh("");
+$("save").onclick=()=>{
+  function quote(v){
+    let s=String(v);
+    if(/^\s*[+=@-]/.test(s)) s="'"+s;
+    return '"'+s.replaceAll('"','""')+'"';
+  }
+  const csv=["date,author,added,removed,sha",...rows.map(row=>row.map(quote).join(","))].join("\r\n");
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
+  link.download="commits-"+(selection||"all")+".csv";link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+refresh("");
+</script>
+</html>
